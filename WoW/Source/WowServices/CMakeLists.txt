@@ -8,3 +8,7 @@ target_include_directories(WowServices
     PUBLIC
         ${CMAKE_SOURCE_DIR}
 )
+
+if(WIN32)
+    target_link_libraries(WowServices PUBLIC winhttp ws2_32 bcrypt advapi32)
+endif()

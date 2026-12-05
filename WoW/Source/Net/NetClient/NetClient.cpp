@@ -12,6 +12,9 @@
 #include "WoW/Source/WowServices/HMAC.h"
 #include "WarcraftXL/Seams.h"
 #include "WarcraftXL/Points.h"
+#if defined(WOWDECOMP_ARCH_64)
+#include "WoW/Source/WowServices/Win64/Epoch/EpochLoginRelay.h"
+#endif
 
 // STATIC: 0x00AD2ED0
 static TSList<NETCLIENTNODE> s_clientList;
@@ -232,7 +235,32 @@ int32_t NetClient::ConnectInternal(const char* host, uint16_t port) {
     }
 
     this->m_netState = NS_CONNECTING;
+#if defined(WOWDECOMP_ARCH_64)
+    std::uint16_t localWorldPort = 0;
+    const EpochRelay::WorldRouteResult worldRoute =
+        EpochRelay::GetWorldListenerPort(localWorldPort);
+
+    switch (worldRoute) {
+        case EpochRelay::WorldRouteResult::Routed:
+            this->m_serverConnection->Connect("127.0.0.1", localWorldPort, -1);
+            break;
+        case EpochRelay::WorldRouteResult::Failed:
+            this->m_netEventQueue->AddEvent(
+                EVENT_ID_NET_CANTCONNECT,
+                this->m_serverConnection,
+                this,
+                nullptr,
+                0
+            );
+            break;
+        case EpochRelay::WorldRouteResult::NotActive:
+        default:
+            this->m_serverConnection->Connect(host, port, -1);
+            break;
+    }
+#else
     this->m_serverConnection->Connect(host, port, -1);
+#endif
 
     if (this->m_redirectConnection) {
         this->m_redirectConnection->SetResponse(nullptr, false);
@@ -884,6 +912,25 @@ void NetClient::HandleRedirectClient(WowConnection* connection, CDataStore* msg)
     if (memcmp(&digest, proof, sizeof(proof)) || !msg->IsRead() || msg->m_read > msg->m_size) {
         connection->Disconnect();
     } else {
+#if defined(WOWDECOMP_ARCH_64)
+        std::uint16_t localWorldPort = 0;
+        const EpochRelay::WorldRouteResult worldRoute =
+            EpochRelay::GetWorldListenerPort(localWorldPort);
+
+        switch (worldRoute) {
+            case EpochRelay::WorldRouteResult::Routed:
+                this->m_redirectConnection->Connect("127.0.0.1", localWorldPort, -1);
+                break;
+            case EpochRelay::WorldRouteResult::Failed:
+                this->WCCantConnect(this->m_redirectConnection, OsGetAsyncTimeMs(), nullptr);
+                break;
+            case EpochRelay::WorldRouteResult::NotActive:
+            default:
+                this->m_redirectConnection->Connect(address, port, -1);
+                break;
+        }
+#else
         this->m_redirectConnection->Connect(address, port, -1);
+#endif
     }
 }

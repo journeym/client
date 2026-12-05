@@ -9,6 +9,9 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/BlizzardCore/Source/Packages/Util/SHA1.h"
 #include "WoW/Source/Client.h"
+#if defined(WOWDECOMP_ARCH_64)
+#include "WoW/Source/WowServices/Win64/Epoch/EpochLoginRelay.h"
+#endif
 
 // STATIC: 0x00B24D00
 static Grunt::Command<Grunt::ClientLink> s_authCmds[] = {
@@ -138,6 +141,22 @@ void Grunt::ClientLink::Connect(const char* address) {
 
     this->m_connection = new (__FILE__, __LINE__) WowConnection(this, nullptr);
     this->m_connection->SetType(WOWC_TYPE_STREAM);
+
+#if defined(WOWDECOMP_ARCH_64)
+    std::uint16_t localLoginPort = 0;
+    const EpochRelay::RouteResult relayRoute =
+        EpochRelay::PrepareLogin(address, localLoginPort);
+
+    if (relayRoute == EpochRelay::RouteResult::Routed) {
+        this->m_connection->Connect("127.0.0.1", localLoginPort, 5000);
+        return;
+    }
+
+    if (relayRoute == EpochRelay::RouteResult::Failed) {
+        this->WCCantConnect(this->m_connection, OsGetAsyncTimeMs(), nullptr);
+        return;
+    }
+#endif
 
     if (SStrChr(address, ':')) {
         this->m_connection->Connect(address, 5000);
