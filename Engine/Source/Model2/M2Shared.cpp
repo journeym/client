@@ -1707,8 +1707,14 @@ int32_t CM2Shared::LoadSkinProfile(uint32_t profile) {
 
 // INLINED
 uint32_t CM2Shared::GetSkinProfileIndex(uint32_t maxBones) {
-    for (uint32_t i = 0; i < this->m_data->m_numSkinProfiles; i++) {
-        if (s_skinProfileBoneCounts[4 - this->m_data->m_numSkinProfiles + i] <= maxBones) {
+    const uint32_t profileCount = this->m_data->m_numSkinProfiles;
+
+    if (profileCount == 0 || profileCount > 4) {
+        return 0xFFFFFFFF;
+    }
+
+    for (uint32_t i = 0; i < profileCount; i++) {
+        if (s_skinProfileBoneCounts[4 - profileCount + i] <= maxBones) {
             return i;
         }
     }
