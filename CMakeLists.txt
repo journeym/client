@@ -64,6 +64,12 @@ add_custom_target(WaystoneVersion
 )
 include_directories(${CMAKE_BINARY_DIR}/generated)
 
+# SoundEngine.h is included by many independent engine/game targets, not only SoundEngine.
+# Make the selected x64 FMOD SDK headers visible to all of them.
+if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+    include_directories(${CMAKE_SOURCE_DIR}/Engine/Source/SoundEngine/fmodex-4.24.16/inc)
+endif ()
+
 # Third-party code is linked, not decompiled, for now.
 if (EXISTS ${CMAKE_SOURCE_DIR}/ThirdParty/CMakeLists.txt)
     add_subdirectory(ThirdParty)
