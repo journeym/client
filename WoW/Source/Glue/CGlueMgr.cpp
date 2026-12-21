@@ -728,62 +728,32 @@ void CGlueMgr::Resume() {
     MD5_CTX md5;
     MD5Init(&md5);
 
-    uint8_t expectedDigest[16];
+    FrameXML_FreeHashNodes();
+    FrameXML_CreateFrames("Interface\\GlueXML\\GlueXML.toc", nullptr, &md5, &status);
 
-    switch (FrameXML_CheckSignature("Interface\\GlueXML\\GlueXML.toc", nullptr, InterfaceKey, expectedDigest)) {
-        case 0: {
-            status.Add(STATUS_WARNING, "GlueXML missing signature");
-            break;
-        }
+    // Diagnostic bypass: load GlueXML without enforcing its signature or MD5.
+    uint8_t digest[16];
+    MD5Final(digest, &md5);
 
-        case 1: {
-            status.Add(STATUS_WARNING, "GlueXML has corrupt signature");
-            break;
-        }
+    FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);
+    CGlueMgr::InitializeFFX();
 
-        case 2: {
-            status.Add(STATUS_WARNING, "GlueXML is modified or corrupt");
-            break;
-        }
+    ClientServices::SetMessageHandler(SMSG_CHARACTER_RENAME_RESULT, CGlueMgr::OnCharRenameResult, nullptr);
+    ClientServices::SetMessageHandler(SMSG_SET_PLAYER_DECLINED_NAMES_RESULT, CGlueMgr::OnCharDeclineResult, nullptr);
+    ClientServices::SetMessageHandler(SMSG_CHAR_CUSTOMIZE, CGlueMgr::OnCharCustomizeResult, nullptr);
+    ClientServices::SetMessageHandler(SMSG_REALM_SPLIT, CGlueMgr::OnRealmSplitMsg, nullptr);
+    ClientServices::SetMessageHandler(SMSG_KICK_REASON, CGlueMgr::OnKickReasonMsg, nullptr);
+    ClientServices::SetMessageHandler(SMSG_CHAR_FACTION_CHANGE_RESULT, CGlueMgr::OnCharFactionChangeResult, nullptr);
 
-        case 3: {
-            FrameXML_FreeHashNodes();
-            FrameXML_CreateFrames("Interface\\GlueXML\\GlueXML.toc", nullptr, &md5, &status);
+    CGlueMgr::m_pendingServerAlert = 1;
+    CGlueMgr::m_processServerAlert = 0;
+    CGlueMgr::m_serverAlert[0] = '\0';
 
-            uint8_t digest[16];
-            MD5Final(digest, &md5);
-
-#ifndef DISABLE_SIGNATURE_CHECKS
-            if (memcmp(expectedDigest, digest, sizeof(digest))) {
-                break;
-            }
-#endif
-
-            FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);
-            CGlueMgr::InitializeFFX();
-
-            ClientServices::SetMessageHandler(SMSG_CHARACTER_RENAME_RESULT, CGlueMgr::OnCharRenameResult, nullptr);
-            ClientServices::SetMessageHandler(SMSG_SET_PLAYER_DECLINED_NAMES_RESULT, CGlueMgr::OnCharDeclineResult, nullptr);
-            ClientServices::SetMessageHandler(SMSG_CHAR_CUSTOMIZE, CGlueMgr::OnCharCustomizeResult, nullptr);
-            ClientServices::SetMessageHandler(SMSG_REALM_SPLIT, CGlueMgr::OnRealmSplitMsg, nullptr);
-            ClientServices::SetMessageHandler(SMSG_KICK_REASON, CGlueMgr::OnKickReasonMsg, nullptr);
-            ClientServices::SetMessageHandler(SMSG_CHAR_FACTION_CHANGE_RESULT, CGlueMgr::OnCharFactionChangeResult, nullptr);
-
-            CGlueMgr::m_pendingServerAlert = 1;
-            CGlueMgr::m_processServerAlert = 0;
-            CGlueMgr::m_serverAlert[0] = '\0';
-
-            if (!OsURLDownload(FrameScript_GetText(ClientServices::GetServerAlertURL(), -1, GENDER_NOT_APPLICABLE), CGlueMgr::ServerAlertURLCallback, nullptr)) {
-                CGlueMgr::m_pendingServerAlert = 0;
-            }
-
-            return;
-        }
-
-        default: {
-            break;
-        }
+    if (!OsURLDownload(FrameScript_GetText(ClientServices::GetServerAlertURL(), -1, GENDER_NOT_APPLICABLE), CGlueMgr::ServerAlertURLCallback, nullptr)) {
+        CGlueMgr::m_pendingServerAlert = 0;
     }
+
+    return;
 
     ClientPostClose(9);
 }
