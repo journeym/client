@@ -3,63 +3,58 @@ list(REMOVE_ITEM SOUNDENGINE_DEFINITIONS WIN32_LEAN_AND_MEAN NOMINMAX)
 set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${SOUNDENGINE_DEFINITIONS}")
 
 set(FMODEX_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fmodex)
-set(FMODEX_FLAC_DIR ${FMODEX_DIR}/lib/flac-1.1.4)
 
-file(GLOB FMODEX_SOURCES CONFIGURE_DEPENDS
-    "${FMODEX_DIR}/src/*.cpp"
-    "${FMODEX_DIR}/win32/src/*.cpp"
-    "${FMODEX_DIR}/win32/src/asio/*.cpp"
-    "${FMODEX_DIR}/lib/ogg_vorbis/ogg/src/*.c"
-    "${FMODEX_DIR}/lib/ogg_vorbis/vorbis/lib/*.c"
-    "${FMODEX_FLAC_DIR}/src/libFLAC/*.c"
-    "${FMODEX_DIR}/lib/openal/utils/*.cpp"
-    "${FMODEX_DIR}/lib/freeverb/*.cpp"
-    "${FMODEX_DIR}/lib/sfx/foreverb/*.cpp"
-)
+if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+    # x64 uses the matching prebuilt FMOD Ex 4.24.16 SDK.
+    set(FMODEX_SDK_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fmodex-4.24.16)
+    set(FMODEX_DLL ${FMODEX_SDK_DIR}/lib/fmodex64.dll)
+    set(FMODEX_IMPLIB ${FMODEX_SDK_DIR}/lib/fmodex64_vc.lib)
 
-add_library(fmodex STATIC ${FMODEX_SOURCES})
+    if (NOT EXISTS "${FMODEX_DLL}" OR NOT EXISTS "${FMODEX_IMPLIB}")
+        message(FATAL_ERROR "FMOD Ex 4.24.16 x64 SDK is incomplete: expected ${FMODEX_DLL} and ${FMODEX_IMPLIB}")
+    endif ()
 
-target_include_directories(fmodex
-    PUBLIC
-        ${FMODEX_DIR}/src
-    PRIVATE
-        ${FMODEX_DIR}/win32/src
-        ${FMODEX_DIR}/lib/ogg_vorbis/ogg/include
-        ${FMODEX_DIR}/lib/ogg_vorbis/vorbis/include
-        ${FMODEX_DIR}/lib/ogg_vorbis/vorbis/lib
-        ${FMODEX_FLAC_DIR}/include
-        ${FMODEX_FLAC_DIR}/src/libFLAC/include
-        ${FMODEX_DIR}/lib/openal/include
-        ${FMODEX_DIR}/win32/lib/wmsdk/include
-        ${FMODEX_DIR}/lib/sfx/foreverb
-        ${FMODEX_DIR}/lib/freeverb
-)
-
-target_compile_definitions(fmodex
-    PRIVATE
-        FLAC__NO_DLL
-        FLAC__HAS_OGG=1
-)
-
-target_link_libraries(fmodex
-    INTERFACE
-        winmm
-        ws2_32
-        msacm32
-)
-
-if (MSVC)
-    target_compile_options(fmodex PRIVATE /MP)
-endif ()
-
-if (CMAKE_SIZEOF_VOID_P EQUAL 4)
-    target_compile_definitions(fmodex
-        PRIVATE
-            FLAC__CPU_IA32
-            FLAC__HAS_NASM
-            FLAC__USE_3DNOW
+    add_library(fmodex SHARED IMPORTED GLOBAL)
+    set_target_properties(fmodex PROPERTIES
+        IMPORTED_IMPLIB "${FMODEX_IMPLIB}"
+        IMPORTED_LOCATION "${FMODEX_DLL}"
+        INTERFACE_INCLUDE_DIRECTORIES "${FMODEX_SDK_DIR}/inc"
     )
-
+else ()
+    # Keep the original source-built FMOD Ex 4.09.07 path intact for Win32 ABI checks.
+    set(FMODEX_FLAC_DIR ${FMODEX_DIR}/lib/flac-1.1.4)
+    file(GLOB FMODEX_SOURCES CONFIGURE_DEPENDS
+        "${FMODEX_DIR}/src/*.cpp"
+        "${FMODEX_DIR}/win32/src/*.cpp"
+        "${FMODEX_DIR}/win32/src/asio/*.cpp"
+        "${FMODEX_DIR}/lib/ogg_vorbis/ogg/src/*.c"
+        "${FMODEX_DIR}/lib/ogg_vorbis/vorbis/lib/*.c"
+        "${FMODEX_FLAC_DIR}/src/libFLAC/*.c"
+        "${FMODEX_DIR}/lib/openal/utils/*.cpp"
+        "${FMODEX_DIR}/lib/freeverb/*.cpp"
+        "${FMODEX_DIR}/lib/sfx/foreverb/*.cpp"
+    )
+    add_library(fmodex STATIC ${FMODEX_SOURCES})
+    target_include_directories(fmodex
+        PUBLIC ${FMODEX_DIR}/src
+        PRIVATE
+            ${FMODEX_DIR}/win32/src
+            ${FMODEX_DIR}/lib/ogg_vorbis/ogg/include
+            ${FMODEX_DIR}/lib/ogg_vorbis/vorbis/include
+            ${FMODEX_DIR}/lib/ogg_vorbis/vorbis/lib
+            ${FMODEX_FLAC_DIR}/include
+            ${FMODEX_FLAC_DIR}/src/libFLAC/include
+            ${FMODEX_DIR}/lib/openal/include
+            ${FMODEX_DIR}/win32/lib/wmsdk/include
+            ${FMODEX_DIR}/lib/sfx/foreverb
+            ${FMODEX_DIR}/lib/freeverb
+    )
+    target_compile_definitions(fmodex PRIVATE FLAC__NO_DLL FLAC__HAS_OGG=1)
+    target_link_libraries(fmodex INTERFACE winmm ws2_32 msacm32)
+    if (MSVC)
+        target_compile_options(fmodex PRIVATE /MP)
+    endif ()
+    target_compile_definitions(fmodex PRIVATE FLAC__CPU_IA32 FLAC__HAS_NASM FLAC__USE_3DNOW)
     find_program(NASM_EXECUTABLE nasm)
     if (NOT NASM_EXECUTABLE)
         message(FATAL_ERROR
@@ -67,9 +62,7 @@ if (CMAKE_SIZEOF_VOID_P EQUAL 4)
             "Put nasm on PATH or pass -DNASM_EXECUTABLE=<path to nasm.exe>."
         )
     endif ()
-
     set(FMODEX_ASM_OBJECTS)
-
     file(GLOB FMODEX_ASM_SOURCES CONFIGURE_DEPENDS "${FMODEX_DIR}/win32/src/*_asm.s")
     foreach (src ${FMODEX_ASM_SOURCES})
         get_filename_component(name ${src} NAME_WE)
@@ -83,7 +76,6 @@ if (CMAKE_SIZEOF_VOID_P EQUAL 4)
         )
         list(APPEND FMODEX_ASM_OBJECTS ${obj})
     endforeach ()
-
     foreach (name cpu_asm lpc_asm)
         set(src ${FMODEX_FLAC_DIR}/src/libFLAC/ia32/${name}.nasm)
         set(obj ${CMAKE_CURRENT_BINARY_DIR}/fmodex_asm/${name}.obj)
@@ -96,7 +88,6 @@ if (CMAKE_SIZEOF_VOID_P EQUAL 4)
         )
         list(APPEND FMODEX_ASM_OBJECTS ${obj})
     endforeach ()
-
     set_source_files_properties(${FMODEX_ASM_OBJECTS} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
     target_sources(fmodex PRIVATE ${FMODEX_ASM_OBJECTS})
 endif ()

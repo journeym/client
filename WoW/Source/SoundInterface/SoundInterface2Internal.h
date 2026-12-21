@@ -3,7 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include "Engine/Source/SoundEngine/fmodex/src/fmod.hpp"
+#include <fmod.hpp>
 #include "Engine/Source/Storm/H/stpl.h"
 
 class SoundEntriesAdvancedRec;

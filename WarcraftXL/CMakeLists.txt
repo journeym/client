@@ -206,6 +206,7 @@ target_include_directories(WarcraftXLClient
 # not (the decompile carries its warnings at every level).
 target_include_directories(WarcraftXLClient SYSTEM PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(WarcraftXLClient PUBLIC wxl-core)
+target_link_libraries(WarcraftXLClient PRIVATE fmodex)
 target_compile_options(WarcraftXLClient PRIVATE /W4 /permissive- /external:W0)
 
 # Each seam-carrying library links the runtime for the Before and After it calls. WorldClient

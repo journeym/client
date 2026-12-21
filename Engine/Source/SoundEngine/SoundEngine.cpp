@@ -12,7 +12,7 @@
 #include "Engine/Source/Os/Processor.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/SoundEngine/SoundCache.h"
-#include "Engine/Source/SoundEngine/fmodex/src/fmod_errors.h"
+#include <fmod_errors.h>
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Storm/Source/SLock.h"
 #include "Engine/Source/Tempest/CMath.h"
@@ -107,6 +107,11 @@ static int32_t s_reverbEnabled;
 // STATIC: 0x00D4382C
 static FMOD::Sound* s_captureSound;
 
+#if WOWDECOMP_ARCH_64
+// FMOD Ex 4.24 selects the recording device per recording call.
+static int32_t s_captureInputDriver = 0;
+#endif
+
 // STATIC: 0x00D43830
 static SECaptureCallbacks* s_primaryCaptureCallbacks;
 
@@ -175,6 +180,74 @@ static TSExplicitList<SESoundInternal, offsetof(SESoundInternal, m_objectLink)> 
 
 // STATIC: 0x00B1D6C8
 static TSExplicitList<SESoundInternal, offsetof(SEFileSound, m_goLink)> s_goList;
+
+
+static FMOD_RESULT SEFmodGetDriverInfo(FMOD::System* system, int32_t id, char* name, int32_t nameLength) {
+#if WOWDECOMP_ARCH_64
+    FMOD_GUID guid = {};
+    return system->getDriverInfo(id, name, nameLength, &guid);
+#else
+    return system->getDriverName(id, name, nameLength);
+#endif
+}
+static FMOD_RESULT SEFmodGetRecordDriverInfo(FMOD::System* system, int32_t id, char* name, int32_t nameLength) {
+#if WOWDECOMP_ARCH_64
+    FMOD_GUID guid = {};
+    return system->getRecordDriverInfo(id, name, nameLength, &guid);
+#else
+    return system->getRecordDriverName(id, name, nameLength);
+#endif
+}
+static FMOD_RESULT SEFmodSetSystemCallback(FMOD::System* system, FMOD_SYSTEM_CALLBACK callback) {
+#if WOWDECOMP_ARCH_64
+    return system->setCallback(callback);
+#else
+    return system->setCallback(FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED, callback);
+#endif
+}
+static FMOD_RESULT SEFmodSetChannelCallback(FMOD::Channel* channel, FMOD_CHANNEL_CALLBACK callback) {
+#if WOWDECOMP_ARCH_64
+    return channel->setCallback(callback);
+#else
+    return channel->setCallback(FMOD_CHANNEL_CALLBACKTYPE_END, callback, 0);
+#endif
+}
+static FMOD_RESULT SEFmodIsRecording(FMOD::System* system, bool* recording) {
+#if WOWDECOMP_ARCH_64
+    return system->isRecording(s_captureInputDriver, recording);
+#else
+    return system->isRecording(recording);
+#endif
+}
+static FMOD_RESULT SEFmodGetRecordPosition(FMOD::System* system, unsigned int* position) {
+#if WOWDECOMP_ARCH_64
+    return system->getRecordPosition(s_captureInputDriver, position);
+#else
+    return system->getRecordPosition(position);
+#endif
+}
+static FMOD_RESULT SEFmodRecordStart(FMOD::System* system, FMOD::Sound* sound, bool loop) {
+#if WOWDECOMP_ARCH_64
+    return system->recordStart(s_captureInputDriver, sound, loop);
+#else
+    return system->recordStart(sound, loop);
+#endif
+}
+static FMOD_RESULT SEFmodRecordStop(FMOD::System* system) {
+#if WOWDECOMP_ARCH_64
+    return system->recordStop(s_captureInputDriver);
+#else
+    return system->recordStop();
+#endif
+}
+static FMOD_RESULT SEFmodAddDSP(FMOD::Channel* channel, FMOD::DSP* dsp) {
+#if WOWDECOMP_ARCH_64
+    FMOD::DSPConnection* connection = nullptr;
+    return channel->addDSP(dsp, &connection);
+#else
+    return channel->addDSP(dsp);
+#endif
+}
 
 // STATIC: 0x00B1D798
 static float s_speakerMixFront = 0.6f;
@@ -429,7 +502,11 @@ static FMOD_RESULT F_CALLBACK SENonBlockCallback(FMOD_SOUND* fmodSound, FMOD_RES
 
 // VERIFY: 3179309f manual
 // OFFSET: 0x0087B390
+#if WOWDECOMP_ARCH_64
+static FMOD_RESULT F_CALLBACK SoundEndedCallback(FMOD_CHANNEL* channel, FMOD_CHANNEL_CALLBACKTYPE type, void* commanddata1, void* commanddata2) {
+#else
 static FMOD_RESULT F_CALLBACK SoundEndedCallback(FMOD_CHANNEL* channel, FMOD_CHANNEL_CALLBACKTYPE type, int command, unsigned int commanddata1, unsigned int commanddata2) {
+#endif
     if (type != FMOD_CHANNEL_CALLBACKTYPE_END) {
         return FMOD_OK;
     }
@@ -603,7 +680,7 @@ bool SE2::GetInputDriverName(int32_t index, char* name, int32_t nameLength, int3
     }
 
     if (index) {
-        system->getRecordDriverName(index - 1, name, nameLength);
+        SEFmodGetRecordDriverInfo(system, index - 1, name, nameLength);
         return true;
     }
 
@@ -667,7 +744,7 @@ bool SE2::GetOutputDriverName(int32_t index, char* name, int32_t nameLength, int
     }
 
     if (index) {
-        system->getDriverName(index - 1, name, nameLength);
+        SEFmodGetDriverInfo(system, index - 1, name, nameLength);
         return true;
     }
 
@@ -880,7 +957,7 @@ static FMOD_RESULT F_CALLBACK SystemCallback(FMOD_SYSTEM* system, FMOD_SYSTEM_CA
 // OFFSET: 0x0087ACC0
 FMOD_RESULT SE2::SetDeviceChangeCallback(void (*callback)()) {
     s_deviceChangeCallback = callback;
-    return s_system->setCallback(FMOD_SYSTEM_CALLBACKTYPE_DEVICELISTCHANGED, SystemCallback);
+    return SEFmodSetSystemCallback(s_system, SystemCallback);
 }
 
 // VERIFY: a64b076d auto
@@ -958,10 +1035,22 @@ FMOD_RESULT SE2::ConnectDspToChannelGroup(FMOD::DSP* dsp, FMOD::ChannelGroup* ch
     FMOD::DSP* output;
 
     channelGroup->getDSPHead(&head);
+#if WOWDECOMP_ARCH_64
+    FMOD::DSPConnection* headOutputConnection = nullptr;
+    head->getOutput(0, &output, &headOutputConnection);
+#else
     head->getOutput(0, &output);
+#endif
     head->disconnectAll(false, true);
+#if WOWDECOMP_ARCH_64
+    FMOD::DSPConnection* outputInputConnection = nullptr;
+    output->addInput(dsp, &outputInputConnection);
+    FMOD::DSPConnection* dspInputConnection = nullptr;
+    dsp->addInput(head, &dspInputConnection);
+#else
     output->addInput(dsp);
     dsp->addInput(head);
+#endif
 
     return FMOD_OK;
 }
@@ -1204,7 +1293,7 @@ void SE2::SetUserMonitorDSPCallback(void (*callback)(float*, uint32_t)) {
 // VERIFY: 73c92b66 auto
 // OFFSET: 0x00878940
 FMOD_RESULT SE2::AttachMonitorDSP(SESound* sound) {
-    return sound->m_internal->m_channel->addDSP(s_monitorDSP);
+    return SEFmodAddDSP(sound->m_internal->m_channel, s_monitorDSP);
 }
 
 // VERIFY: 82b7c600 auto
@@ -1278,7 +1367,7 @@ bool SE2::IsCapturing() {
         return false;
     }
 
-    s_chatSystem->isRecording(&recording);
+    SEFmodIsRecording(s_chatSystem, &recording);
 
     return recording;
 }
@@ -1293,7 +1382,7 @@ void SE2::CaptureWork() {
     s_heartBeatCritSect.Enter();
 
     uint32_t position = 0;
-    FMOD_RESULT result = s_chatSystem->getRecordPosition(&position);
+    FMOD_RESULT result = SEFmodGetRecordPosition(s_chatSystem, &position);
     SE_ERRCHECK(result);
 
     if (position != s_captureLastPosition) {
@@ -1344,10 +1433,10 @@ void SE2::StartCapture() {
     }
 
     bool recording = false;
-    s_chatSystem->isRecording(&recording);
+    SEFmodIsRecording(s_chatSystem, &recording);
 
     if (!recording) {
-        FMOD_RESULT result = s_chatSystem->recordStart(s_captureSound, true);
+        FMOD_RESULT result = SEFmodRecordStart(s_chatSystem, s_captureSound, true);
         SE_ERRCHECK(result);
     }
 }
@@ -1360,10 +1449,10 @@ void SE2::StopCapture() {
     }
 
     bool recording = false;
-    s_chatSystem->isRecording(&recording);
+    SEFmodIsRecording(s_chatSystem, &recording);
 
     if (recording) {
-        FMOD_RESULT result = s_chatSystem->recordStop();
+        FMOD_RESULT result = SEFmodRecordStop(s_chatSystem);
         SE_ERRCHECK(result);
     }
 }
@@ -1376,7 +1465,7 @@ void SE2::ShutDownCapture() {
     bool recording = false;
 
     if (s_chatSystem) {
-        s_chatSystem->isRecording(&recording);
+        SEFmodIsRecording(s_chatSystem, &recording);
 
         if (recording) {
             SE2::StopCapture();
@@ -1474,7 +1563,7 @@ SESoundInternal::~SESoundInternal() {
     }
 
     if (this->m_channel) {
-        this->m_channel->setCallback(FMOD_CHANNEL_CALLBACKTYPE_END, nullptr, 0);
+        SEFmodSetChannelCallback(this->m_channel, nullptr);
         this->m_channel->stop();
         this->m_channel = nullptr;
     }
@@ -1610,15 +1699,29 @@ SEFileSound::~SEFileSound() {
 // VERIFY: c201109e auto
 // OFFSET: 0x0087BE80
 int32_t SEFileSound::IsReadyForRelease() {
+#if !WOWDECOMP_ARCH_64
     bool ready;
+#endif
 
     if (!this->m_sound) {
         return 1;
     }
 
+#if WOWDECOMP_ARCH_64
+    // STREAMING means release would stall the main thread; READY/ERROR are safe to release.
+    FMOD_OPENSTATE openState = FMOD_OPENSTATE_LOADING;
+    FMOD_RESULT result = this->m_sound->getOpenState(&openState, nullptr, nullptr);
+    if (openState == FMOD_OPENSTATE_ERROR || result == FMOD_ERR_INVALID_HANDLE) {
+        return 1;
+    }
+    if (result != FMOD_OK) {
+        return 0;
+    }
+    return openState == FMOD_OPENSTATE_READY;
+#else
     this->m_sound->readyForRelease(&ready);
-
     return ready;
+#endif
 }
 
 // VERIFY: 3a718434 manual
@@ -1632,7 +1735,7 @@ void SEFileSound::AbortNonBlockingLoad(FMOD_RESULT result) {
         }
 
         if (this->m_channel) {
-            this->m_channel->setCallback(FMOD_CHANNEL_CALLBACKTYPE_END, nullptr, 0);
+            SEFmodSetChannelCallback(this->m_channel, nullptr);
             this->m_channel->stop();
             this->m_channel = nullptr;
         }
@@ -1689,7 +1792,7 @@ void SEFileSound::CompleteNonBlockingLoad() {
         return;
     }
 
-    result = this->m_channel->setCallback(FMOD_CHANNEL_CALLBACKTYPE_END, SoundEndedCallback, 0);
+    result = SEFmodSetChannelCallback(this->m_channel, SoundEndedCallback);
 
     if (result != FMOD_OK) {
         SE2::Log_Write(__LINE__, __FILE__, result, "CNBL: setCallback Failed");
@@ -2286,8 +2389,13 @@ int32_t SE2::GetChannelInfo(bool fadingOnly, SEChannelInfo* info, int32_t maxCou
             result = sound->m_channel->getAudibility(&info->m_audibility);
             SE_ERRCHECK(result);
 
+#if WOWDECOMP_ARCH_64
+            // FMOD 4.24 no longer exposes the internal channel mute envelope.
+            info->m_channelFadeVolume = 1.0f;
+#else
             result = sound->m_channel->getFadeVolume(&info->m_channelFadeVolume);
             SE_ERRCHECK(result);
+#endif
 
             if (info->m_is3D) {
                 result = sound->m_channel->get3DPanLevel(&info->m_panLevel);
@@ -3064,7 +3172,7 @@ void SE2::PlaySoundFromMemory(FMOD::System* system, const char* data, uint32_t l
     result = internal->m_channel->setUserData(reinterpret_cast<void*>(static_cast<uintptr_t>(internal->m_id)));
     SE_ERRCHECK(result);
 
-    result = internal->m_channel->setCallback(FMOD_CHANNEL_CALLBACKTYPE_END, SoundEndedCallback, 0);
+    result = SEFmodSetChannelCallback(internal->m_channel, SoundEndedCallback);
 
     if (result != FMOD_OK) {
         SE_ERRCHECK(result);
@@ -3112,7 +3220,7 @@ void SE2::CreateChatSound(FMOD::System* system, SEStreamCallbacks* callbacks, FM
     SE_ERRCHECK(result);
 
     if (internal->m_channel) {
-        result = internal->m_channel->setCallback(FMOD_CHANNEL_CALLBACKTYPE_END, SoundEndedCallback, 0);
+        result = SEFmodSetChannelCallback(internal->m_channel, SoundEndedCallback);
         SE_ERRCHECK(result);
 
         result = internal->m_channel->setUserData(reinterpret_cast<void*>(static_cast<uintptr_t>(internal->m_id)));
@@ -3159,7 +3267,11 @@ int32_t SE2::Init(int32_t maxChannels, bool (*positionCallback)(uint64_t, C3Vect
     SE2::Log_Write(__LINE__, __FILE__, FMOD_OK, " - SESound Engine Init");
     SE2::Log_Write(__LINE__, __FILE__, FMOD_OK, " - FMOD Memory Init");
 
+#if WOWDECOMP_ARCH_64
+    FMOD_Memory_Initialize(nullptr, 0, FSoundAllocCallback, FSoundReallocCallback, FSoundFreeCallback, FMOD_MEMORY_ALL);
+#else
     FMOD_Memory_Initialize(nullptr, 0, FSoundAllocCallback, FSoundReallocCallback, FSoundFreeCallback);
+#endif
 
     g_soundCache.Initialize();
 
@@ -3255,7 +3367,7 @@ int32_t SE2::Init(int32_t maxChannels, bool (*positionCallback)(uint64_t, C3Vect
 
         int32_t driver = *outputDriverIndex ? *outputDriverIndex - 1 : 0;
 
-        s_system->getDriverName(driver, s_gameOutputDeviceName, sizeof(s_gameOutputDeviceName));
+        SEFmodGetDriverInfo(s_system, driver, s_gameOutputDeviceName, sizeof(s_gameOutputDeviceName));
         result = s_system->setDriver(driver);
 
         if (result != FMOD_OK) {
@@ -3548,7 +3660,7 @@ int32_t SE2::Init(int32_t maxChannels, bool (*positionCallback)(uint64_t, C3Vect
                 SE2::Log_Write(__LINE__, __FILE__, FMOD_OK, " -#           Reverting to most compatible configuration (Hardware DISABLED,STEREO,MixMode2 DISABLED,Control Panel default output device)");
                 SE2::Log_Write(__LINE__, __FILE__, FMOD_OK, " -###########################################################################################");
 
-                s_system->getDriverName(0, s_gameOutputDeviceName, sizeof(s_gameOutputDeviceName));
+                SEFmodGetDriverInfo(s_system, 0, s_gameOutputDeviceName, sizeof(s_gameOutputDeviceName));
                 SE_ERRCHECK(s_system->setDriver(0));
                 SE_ERRCHECK(s_system->setSpeakerMode(FMOD_SPEAKERMODE_STEREO));
                 SE_ERRCHECK(s_system->setSoftwareFormat(sampleRate, FMOD_SOUND_FORMAT_PCM16, 0, 0, resampler));
@@ -3771,7 +3883,7 @@ void SE2::InitCapture(int32_t* outputDriverIndex, const char* outputDriverName, 
 
         int32_t outputDriver = *outputDriverIndex ? *outputDriverIndex - 1 : 0;
 
-        s_chatSystem->getDriverName(outputDriver, s_chatOutputDeviceName, sizeof(s_chatOutputDeviceName));
+        SEFmodGetDriverInfo(s_chatSystem, outputDriver, s_chatOutputDeviceName, sizeof(s_chatOutputDeviceName));
         result = s_chatSystem->setDriver(outputDriver);
 
         if (result != FMOD_OK) {
@@ -3786,9 +3898,13 @@ void SE2::InitCapture(int32_t* outputDriverIndex, const char* outputDriverName, 
             inputDriver--;
         }
 
-        s_chatSystem->getRecordDriverName(inputDriver, s_chatInputDeviceName, sizeof(s_chatInputDeviceName));
+        SEFmodGetRecordDriverInfo(s_chatSystem, inputDriver, s_chatInputDeviceName, sizeof(s_chatInputDeviceName));
+#if WOWDECOMP_ARCH_64
+        s_captureInputDriver = inputDriver;
+#else
         result = s_chatSystem->setRecordDriver(inputDriver);
         SE_ERRCHECK(result);
+#endif
 
         int32_t outputRate = 48000;
 
@@ -3914,7 +4030,7 @@ void SE2::DestroyChatSystem() {
     bool recording = false;
 
     if (s_chatSystem) {
-        s_chatSystem->isRecording(&recording);
+        SEFmodIsRecording(s_chatSystem, &recording);
 
         if (recording) {
             SE2::StopCapture();
@@ -3942,6 +4058,9 @@ void SE2::DestroyChatSystem() {
 
     s_userMonitorDSPCallback = nullptr;
     SE2::sm_bCaptureInitialized = 0;
+#if WOWDECOMP_ARCH_64
+    s_captureInputDriver = 0;
+#endif
 
     SE2::Log_Write(__LINE__, __FILE__, FMOD_OK, "=> Done Shutting Down Voice Chat");
 }

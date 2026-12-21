@@ -88,3 +88,13 @@ target_link_libraries(WowClient
         WowSvcs
         dbghelp
 )
+
+if (WOWDECOMP_ARCH_64)
+    # The imported FMOD DLL must sit beside WowClient64 at runtime.
+    add_custom_command(TARGET WowClient POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:fmodex>"
+            "$<TARGET_FILE_DIR:WowClient>"
+        VERBATIM
+    )
+endif ()

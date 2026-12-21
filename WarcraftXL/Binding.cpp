@@ -23,7 +23,7 @@
 #include "Engine/Source/Gx/CGxDeviceD3d9Ex/CGxDeviceD3d9Ex.h"
 #include "Engine/Source/Gx/CGxPool.h"
 #include "Engine/Source/Gx/CGxTex.h"
-#include "Engine/Source/SoundEngine/fmodex/src/fmod.h"
+#include <fmod.h>
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/CM2SceneRender.h"
 #include "Engine/Source/Model2/M2Model.h"
