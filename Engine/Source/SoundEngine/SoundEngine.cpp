@@ -2880,6 +2880,7 @@ int32_t SE2::CreateWaveData(FMOD::System* system, const char* filename, FMOD_MOD
     exinfo.initialseekpostype = 0;
 
     bool cacheable = true;
+    bool forceLoadIntoMemory = false;
     const char* extension = SStrChrR(const_cast<char*>(filename), '.');
 
     if (extension) {
@@ -2887,6 +2888,7 @@ int32_t SE2::CreateWaveData(FMOD::System* system, const char* filename, FMOD_MOD
             exinfo.suggestedsoundtype = SFile::IsTrial() ? FMOD_SOUND_TYPE_UNKNOWN : FMOD_SOUND_TYPE_WAV;
         } else if (!SStrCmpI(extension, ".mp3", STORM_MAX_STR)) {
             mode |= FMOD_MPEGSEARCH;
+            forceLoadIntoMemory = true;
             exinfo.suggestedsoundtype = FMOD_SOUND_TYPE_MPEG;
         } else if (!SStrCmpI(extension, ".ogg", STORM_MAX_STR)) {
             // WarcraftXL: retail's sounds (ported spells and creatures) are Ogg Vorbis
@@ -2953,7 +2955,7 @@ int32_t SE2::CreateWaveData(FMOD::System* system, const char* filename, FMOD_MOD
         uint32_t fileSize = 0;
         FMOD_RESULT result;
 
-        if ((internal->m_file && (fileSize = SFileGetFileSize(internal->m_file, nullptr)) > maxCacheableSize) || !cacheable) {
+        if ((internal->m_file && (fileSize = SFileGetFileSize(internal->m_file, nullptr)) > maxCacheableSize && !forceLoadIntoMemory) || !cacheable) {
             cacheable = false;
             result = system->createStream(name, createMode, &exinfo, &internal->m_sound);
             s_streamsCreated++;
