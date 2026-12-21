@@ -3,7 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <fmod.hpp>
+#if defined(_WIN64)
+#include "Engine/Source/SoundEngine/fmodex-4.24.16/inc/fmod.hpp"
+#else
+#include "Engine/Source/SoundEngine/fmodex/src/fmod.hpp"
+#endif
 #include "Engine/Source/Storm/H/stpl.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 
