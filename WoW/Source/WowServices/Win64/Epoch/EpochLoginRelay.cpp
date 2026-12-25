@@ -416,7 +416,13 @@ namespace
         hints.ai_socktype = SOCK_STREAM;
         hints.ai_protocol = IPPROTO_TCP;
         addrinfo* list = nullptr;
-        if (getaddrinfo(host.c_str(), service, &hints, &list) != 0) return INVALID_SOCKET;
+        const int resolveError = getaddrinfo(host.c_str(), service, &hints, &list);
+        if (resolveError != 0)
+        {
+            Log("Remote DNS resolution failed.", static_cast<DWORD>(resolveError));
+            WSASetLastError(resolveError);
+            return INVALID_SOCKET;
+        }
         SOCKET result = INVALID_SOCKET;
         for (addrinfo* p = list; p; p = p->ai_next)
         {
@@ -430,9 +436,14 @@ namespace
                 result = candidate;
                 break;
             }
+            const int error = WSAGetLastError();
+            Log("Remote TCP connect failed.", static_cast<DWORD>(error));
             closesocket(candidate);
+            WSASetLastError(error);
         }
+        const int lastError = WSAGetLastError();
         freeaddrinfo(list);
+        if (result == INVALID_SOCKET) WSASetLastError(lastError);
         return result;
     }
 
@@ -649,7 +660,7 @@ namespace
                 }
                 std::string host;
                 std::uint16_t port = 0;
-                if (login) { host = loginHostName; port = 3724; }
+                if (login) { host = loginHostName; port = 8085; }
                 else
                 {
                     std::lock_guard<std::mutex> guard(endpointMutex);
