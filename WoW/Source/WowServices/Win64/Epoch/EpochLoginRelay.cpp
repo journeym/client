@@ -738,6 +738,22 @@ namespace EpochRelay
             ? WorldRouteResult::Routed : WorldRouteResult::Failed;
     }
 
+    WorldRouteResult GetWorldListenerPort(const char* host, std::uint16_t port, std::uint16_t& localPort)
+    {
+        localPort = 0;
+        if (!GetRelayState().IsStarted()) return WorldRouteResult::NotActive;
+        if (!host || !*host || !port) return WorldRouteResult::Failed;
+        addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        addrinfo* result = nullptr;
+        if (getaddrinfo(host, nullptr, &hints, &result) != 0 || !result)
+            return WorldRouteResult::Failed;
+        const auto address = reinterpret_cast<const sockaddr_in*>(result->ai_addr)->sin_addr.s_addr;
+        freeaddrinfo(result);
+        return GetWorldListenerPort(address, port, localPort);
+    }
+
     void Shutdown() noexcept { GetRelayState().Stop(); }
 }
 
