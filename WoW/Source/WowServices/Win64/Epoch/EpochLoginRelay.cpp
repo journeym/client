@@ -502,31 +502,39 @@ namespace
             if (remoteOpen) FD_SET(remote, &reads);
             timeval timeout{0, 250000};
             const int ready = select(0, &reads, nullptr, nullptr, &timeout);
-            if (ready == SOCKET_ERROR) break;
+            if (ready == SOCKET_ERROR) { Log("Relay select failed.", WSAGetLastError()); break; }
             if (!ready) continue;
 
             if (localOpen && FD_ISSET(local, &reads))
             {
                 int n = recv(local, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0);
-                if (n <= 0) { localOpen = false; shutdown(remote, SD_SEND); }
+                if (n <= 0) {
+                    if (n == 0) Log("Client closed TCP stream.");
+                    else Log("Client receive failed.", WSAGetLastError());
+                    localOpen = false; shutdown(remote, SD_SEND);
+                }
                 else
                 {
                     char message[96]{};
                     sprintf_s(message, "Client -> remote: %d bytes.", n);
                     Log(message);
-                    if (!SendAll(remote, buffer.data(), static_cast<size_t>(n))) break;
+                    if (!SendAll(remote, buffer.data(), static_cast<size_t>(n))) { Log("Send to remote failed.", WSAGetLastError()); break; }
                 }
             }
             if (remoteOpen && FD_ISSET(remote, &reads))
             {
                 int n = recv(remote, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0);
-                if (n <= 0) { remoteOpen = false; shutdown(local, SD_SEND); }
+                if (n <= 0) {
+                    if (n == 0) Log("Remote closed TCP stream.");
+                    else Log("Remote receive failed.", WSAGetLastError());
+                    remoteOpen = false; shutdown(local, SD_SEND);
+                }
                 else
                 {
                     char message[96]{};
                     sprintf_s(message, "Remote -> client: %d bytes.", n);
                     Log(message);
-                    if (!SendAll(local, buffer.data(), static_cast<size_t>(n))) break;
+                    if (!SendAll(local, buffer.data(), static_cast<size_t>(n))) { Log("Send to client failed.", WSAGetLastError()); break; }
                 }
             }
         }
