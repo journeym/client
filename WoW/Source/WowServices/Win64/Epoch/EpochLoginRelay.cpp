@@ -658,6 +658,15 @@ namespace
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
                     continue;
                 }
+                // Accepted sockets inherit the listener's nonblocking mode.
+                // The worker uses blocking ReceiveExact/SendAll and select for pumping.
+                u_long blocking = 0;
+                if (ioctlsocket(accepted, FIONBIO, &blocking) == SOCKET_ERROR)
+                {
+                    Log("Could not set accepted socket to blocking mode.", WSAGetLastError());
+                    closesocket(accepted);
+                    continue;
+                }
                 std::string host;
                 std::uint16_t port = 0;
                 if (login) { host = "185.246.189.62"; port = 8085; }
