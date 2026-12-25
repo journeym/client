@@ -41,6 +41,21 @@ namespace
         if (code) sprintf_s(buffer, "[EpochRelay] %s (error %lu)\n", message, code);
         else sprintf_s(buffer, "[EpochRelay] %s\n", message);
         OutputDebugStringA(buffer);
+        char path[MAX_PATH]{};
+        if (GetModuleFileNameA(nullptr, path, MAX_PATH) && strrchr(path, '\\'))
+        {
+            *strrchr(path, '\\') = '\0';
+            strcat_s(path, "\\Logs\\EpochRelay64.log");
+            FILE* file = nullptr;
+            if (fopen_s(&file, path, "a") == 0 && file)
+            {
+                SYSTEMTIME now{};
+                GetLocalTime(&now);
+                fprintf(file, "%02u:%02u:%02u.%03u %s", now.wHour, now.wMinute,
+                    now.wSecond, now.wMilliseconds, buffer);
+                fclose(file);
+            }
+        }
     }
 
     void SecureClear(std::string& value) noexcept
@@ -434,18 +449,22 @@ namespace
     bool ForwardLoginPacket(SOCKET local, SOCKET remote, const IdentityFrame& identity)
     {
         std::vector<std::uint8_t> packet(4);
-        if (!ReceiveExact(local, packet.data(), packet.size())) return false;
+        if (!ReceiveExact(local, packet.data(), packet.size())) { Log("Login header read failed.", WSAGetLastError()); return false; }
+        char headerMessage[128]{};
+        sprintf_s(headerMessage, "Login header received: opcode=0x%02X length=%u.", packet[0],
+            static_cast<unsigned>(packet[2]) | (static_cast<unsigned>(packet[3]) << 8));
+        Log(headerMessage);
         if (packet[0] != 0x00 && packet[0] != 0x02) return SendAll(remote, packet.data(), packet.size());
         const std::uint16_t body = static_cast<std::uint16_t>(packet[2]) |
             (static_cast<std::uint16_t>(packet[3]) << 8);
         const size_t total = static_cast<size_t>(body) + 4;
         if (total < 0x22 || total > kMaxLogonPacketSize) return SendAll(remote, packet.data(), packet.size());
         packet.resize(total);
-        if (!ReceiveExact(local, packet.data() + 4, total - 4)) return false;
+        if (!ReceiveExact(local, packet.data() + 4, total - 4)) { Log("Login body read failed.", WSAGetLastError()); return false; }
 
         const std::uint8_t challengeLength = packet[0x21];
         const size_t identityOffset = static_cast<size_t>(0x22) + challengeLength;
-        if (identityOffset > packet.size()) return SendAll(remote, packet.data(), packet.size());
+        if (identityOffset > packet.size()) { Log("Login identity offset outside packet."); return SendAll(remote, packet.data(), packet.size()); }
 
         // The reference x86 packet places EHW1 immediately after the challenge,
         // not at the end of the packet.
@@ -479,13 +498,25 @@ namespace
             {
                 int n = recv(local, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0);
                 if (n <= 0) { localOpen = false; shutdown(remote, SD_SEND); }
-                else if (!SendAll(remote, buffer.data(), static_cast<size_t>(n))) break;
+                else
+                {
+                    char message[96]{};
+                    sprintf_s(message, "Client -> remote: %d bytes.", n);
+                    Log(message);
+                    if (!SendAll(remote, buffer.data(), static_cast<size_t>(n))) break;
+                }
             }
             if (remoteOpen && FD_ISSET(remote, &reads))
             {
                 int n = recv(remote, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0);
                 if (n <= 0) { remoteOpen = false; shutdown(local, SD_SEND); }
-                else if (!SendAll(local, buffer.data(), static_cast<size_t>(n))) break;
+                else
+                {
+                    char message[96]{};
+                    sprintf_s(message, "Remote -> client: %d bytes.", n);
+                    Log(message);
+                    if (!SendAll(local, buffer.data(), static_cast<size_t>(n))) break;
+                }
             }
         }
     }
@@ -670,14 +701,19 @@ namespace
 
         void RunConnection(SOCKET local, bool login, const std::string& host, std::uint16_t port)
         {
+            char message[256]{};
+            sprintf_s(message, "%s connecting to %s:%u.", login ? "Login" : "World", host.c_str(), port);
+            Log(message);
             SOCKET remote = ConnectRemote(host, port);
             if (remote == INVALID_SOCKET)
             {
                 Log("Could not connect to the configured Epoch TCP endpoint.", WSAGetLastError());
                 shutdown(local, SD_BOTH); closesocket(local); return;
             }
+            Log("Remote TCP connected.");
             bool ok = true;
             if (login) ok = ForwardLoginPacket(local, remote, identity);
+            if (login) Log(ok ? "Initial login packet forwarded." : "Initial login packet forwarding failed.");
             if (ok) PumpTcp(local, remote);
             shutdown(local, SD_BOTH); shutdown(remote, SD_BOTH);
             closesocket(local); closesocket(remote);
