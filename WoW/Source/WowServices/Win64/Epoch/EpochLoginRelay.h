@@ -25,6 +25,8 @@ namespace EpochRelay
     // Returns the live world listener port while an Epoch relay session is active.
     WorldRouteResult GetWorldListenerPort(std::uint32_t address, std::uint16_t remotePort, std::uint16_t& localWorldPort);
 
+    WorldRouteResult GetWorldListenerPort(const char* host, std::uint16_t remotePort, std::uint16_t& localWorldPort);
+
     // Stops listeners and accepted TCP sessions.
     // Also registered with atexit after the relay has started successfully.
     void Shutdown() noexcept;
