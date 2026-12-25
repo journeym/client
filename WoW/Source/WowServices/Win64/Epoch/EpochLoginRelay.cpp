@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -540,6 +541,12 @@ namespace
             return true;
         }
 
+        bool IsStarted()
+        {
+            std::lock_guard<std::mutex> guard(mutex);
+            return started && !stopping.load();
+        }
+
         bool SetWorldEndpoint(std::uint32_t address, std::uint16_t port, std::uint16_t& localPort)
         {
             if (!address || !port) return false;
@@ -725,8 +732,10 @@ namespace EpochRelay
     {
         localWorldPort = 0;
         if (remotePort == 0) return WorldRouteResult::Failed;
-        return GetRelayState().SetWorldEndpoint(address, remotePort, localWorldPort)
-            ? WorldRouteResult::Routed : WorldRouteResult::NotActive;
+        RelayState& relay = GetRelayState();
+        if (!relay.IsStarted()) return WorldRouteResult::NotActive;
+        return relay.SetWorldEndpoint(address, remotePort, localWorldPort)
+            ? WorldRouteResult::Routed : WorldRouteResult::Failed;
     }
 
     void Shutdown() noexcept { GetRelayState().Stop(); }
