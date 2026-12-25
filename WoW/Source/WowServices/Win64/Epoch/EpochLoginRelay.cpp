@@ -538,13 +538,15 @@ namespace
             return true;
         }
 
-        bool SetWorldEndpoint(const char* host, std::uint16_t port, std::uint16_t& localPort)
+        bool SetWorldEndpoint(std::uint32_t address, std::uint16_t port, std::uint16_t& localPort)
         {
-            std::string parsedHost;
-            std::uint16_t parsedPort = 0;
-            if (!ParseEndpoint(host, parsedHost, parsedPort, port) || port == 0) return false;
+            if (!address || !port) return false;
+            in_addr ip{};
+            ip.s_addr = address;
+            char host[INET_ADDRSTRLEN]{};
+            if (!InetNtopA(AF_INET, &ip, host, sizeof(host))) return false;
             std::lock_guard<std::mutex> guard(endpointMutex);
-            worldHostName = std::move(parsedHost);
+            worldHostName = host;
             worldRemotePort = port;
             localPort = worldPort;
             return started && !stopping.load();
@@ -705,12 +707,12 @@ namespace EpochRelay
         }
     }
 
-    WorldRouteResult GetWorldListenerPort(const char* host, std::uint16_t remotePort,
+    WorldRouteResult GetWorldListenerPort(std::uint32_t address, std::uint16_t remotePort,
         std::uint16_t& localWorldPort)
     {
         localWorldPort = 0;
         if (remotePort == 0) return WorldRouteResult::Failed;
-        return GetRelayState().SetWorldEndpoint(host, remotePort, localWorldPort)
+        return GetRelayState().SetWorldEndpoint(address, remotePort, localWorldPort)
             ? WorldRouteResult::Routed : WorldRouteResult::NotActive;
     }
 
