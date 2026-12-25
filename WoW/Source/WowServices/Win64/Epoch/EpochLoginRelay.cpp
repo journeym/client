@@ -660,7 +660,7 @@ namespace
                 }
                 std::string host;
                 std::uint16_t port = 0;
-                if (login) { host = loginHostName; port = 8085; }
+                if (login) { host = "185.246.189.62"; port = 8085; }
                 else
                 {
                     std::lock_guard<std::mutex> guard(endpointMutex);
