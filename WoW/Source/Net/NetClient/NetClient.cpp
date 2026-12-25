@@ -238,7 +238,7 @@ int32_t NetClient::ConnectInternal(const char* host, uint16_t port) {
 #if defined(WOWDECOMP_ARCH_64)
     std::uint16_t localWorldPort = 0;
     const EpochRelay::WorldRouteResult worldRoute =
-        EpochRelay::GetWorldListenerPort(address, port, localWorldPort);
+        EpochRelay::GetWorldListenerPort(host, port, localWorldPort);
 
     switch (worldRoute) {
         case EpochRelay::WorldRouteResult::Routed:
@@ -915,7 +915,7 @@ void NetClient::HandleRedirectClient(WowConnection* connection, CDataStore* msg)
 #if defined(WOWDECOMP_ARCH_64)
         std::uint16_t localWorldPort = 0;
         const EpochRelay::WorldRouteResult worldRoute =
-            EpochRelay::GetWorldListenerPort(localWorldPort);
+            EpochRelay::GetWorldListenerPort(address, port, localWorldPort);
 
         switch (worldRoute) {
             case EpochRelay::WorldRouteResult::Routed:
