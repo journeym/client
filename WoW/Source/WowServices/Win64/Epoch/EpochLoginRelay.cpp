@@ -29,6 +29,8 @@
 namespace
 {
     constexpr DWORD kSmbiosProvider = 0x52534D42;
+    constexpr char kEpochLoginHost[] = "game.project-epoch.org";
+    constexpr char kEpochLoopbackAlias[] = "127.0.0.2";
     constexpr DWORD kMaxLogonPacketSize = 0x423;
     constexpr DWORD kIdentityExtensionSize = 37;
 
@@ -565,8 +567,11 @@ namespace
             }
             if (loginAccept.joinable()) loginAccept.join();
             if (worldAccept.joinable()) worldAccept.join();
-            for (auto& worker : workers) if (worker.thread.joinable()) worker.thread.join();
-            workers.clear();
+            {
+                std::lock_guard<std::mutex> workerGuard(workersMutex);
+                for (auto& worker : workers) if (worker.thread.joinable()) worker.thread.join();
+                workers.clear();
+            }
             if (wsaStarted) { WSACleanup(); wsaStarted = false; }
             started = false;
             loginPort = worldPort = 0;
@@ -624,7 +629,9 @@ namespace
                     std::lock_guard<std::mutex> guard(activeMutex);
                     activeSockets.push_back(accepted);
                 }
-                workers.push_back(Worker{std::thread([this, accepted, login, host, port, done] {
+                {
+                    std::lock_guard<std::mutex> workerGuard(workersMutex);
+                    workers.push_back(Worker{std::thread([this, accepted, login, host, port, done] {
                     RunConnection(accepted, login, host, port);
                     {
                         std::lock_guard<std::mutex> guard(activeMutex);
@@ -633,6 +640,7 @@ namespace
                     }
                     done->store(true);
                 }), done});
+                }
                 ReapWorkers();
             }
             ReapWorkers();
@@ -640,6 +648,7 @@ namespace
 
         void ReapWorkers()
         {
+            std::lock_guard<std::mutex> workerGuard(workersMutex);
             auto it = workers.begin();
             while (it != workers.end())
             {
@@ -670,6 +679,7 @@ namespace
         std::mutex mutex, endpointMutex, activeMutex;
         std::once_flag exitRegistration;
         std::vector<Worker> workers;
+        std::mutex workersMutex;
         std::vector<SOCKET> activeSockets;
         std::thread loginAccept, worldAccept;
         SOCKET loginListener = INVALID_SOCKET, worldListener = INVALID_SOCKET;
@@ -696,6 +706,9 @@ namespace EpochRelay
         std::uint16_t port = 0;
         if (!ParseEndpoint(address, host, port, 3724)) return RouteResult::NotEpoch;
         if (port != 3724) return RouteResult::NotEpoch;
+        if (_stricmp(host.c_str(), kEpochLoginHost) != 0 && host != kEpochLoopbackAlias)
+            return RouteResult::NotEpoch;
+        if (host == kEpochLoopbackAlias) host = kEpochLoginHost;
         try
         {
             return GetRelayState().Start(host, localLoginPort) ? RouteResult::Routed : RouteResult::Failed;
